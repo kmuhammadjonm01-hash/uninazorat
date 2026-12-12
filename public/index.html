@@ -16,24 +16,37 @@
       <p class="eyebrow">Системаи назорати давомати донишҷӯён</p>
       <h1>UniNazorat</h1>
       <p class="login-subtitle">Барои идоракунии давомат ба система ворид шавед</p>
-      <form id="loginForm" class="login-form">
-        <label>Номи корбар
-          <input id="username" name="username" autocomplete="username" value="admin" required>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" id="tabLogin" class="auth-tab active" role="tab">Ворид шудан</button>
+        <button type="button" id="tabRegister" class="auth-tab" role="tab">Сабти ном</button>
+      </div>
+      <form id="loginForm" class="login-form" autocomplete="on">
+        <label>Рақами телефон
+          <input id="loginPhone" name="phone" type="tel" inputmode="tel" autocomplete="username" placeholder="+992 ..." required>
         </label>
-        <label>Парол
-          <input id="password" name="password" type="password" autocomplete="current-password" value="123456" required>
+        <label>Рамзи шахсӣ
+          <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
         </label>
         <button class="primary-btn" type="submit">Ворид шудан</button>
       </form>
+      <form id="registerForm" class="login-form hidden" autocomplete="off">
+        <p class="hint-text">Бо рамзи бақайдгирӣ, ки администратор додааст, рамзи шахсии худро созед.</p>
+        <label>Рақами телефон
+          <input id="regPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+992 ..." required>
+        </label>
+        <label>Рамзи бақайдгирӣ
+          <input id="regCode" autocomplete="off" autocapitalize="characters" placeholder="XXXXX-XXXXX" required>
+        </label>
+        <label>Рамзи шахсии нав (на камтар аз 8 аломат)
+          <input id="regPassword" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label>Рамзро такрор кунед
+          <input id="regPassword2" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button class="primary-btn" type="submit">Сабти ном</button>
+      </form>
       <p id="loginError" class="error-text"></p>
-      <div class="demo-accounts">
-        <span>Ҳисобҳои санҷишӣ:</span>
-        <button type="button" data-user="admin">Админ</button>
-        <button type="button" data-user="dean">Декан</button>
-        <button type="button" data-user="deputy">Муовини декан</button>
-        <button type="button" data-user="teacher">Омӯзгор</button>
-        <button type="button" data-user="student">Донишҷӯ</button>
-      </div>
+      <p id="loginInfo" class="success-text"></p>
     </section>
   </div>
 

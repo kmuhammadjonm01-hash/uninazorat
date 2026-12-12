@@ -39,35 +39,138 @@ function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" }[char]));
 }
 
+async function downloadFile(url, fileName) {
+  const blob = await (await api(url)).blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function codeCell(item, userId) {
+  if (state.user.role !== "ADMIN" || !userId) return item.registered ? "Сабт шуд" : "—";
+  const code = item.registration_code;
+  const status = item.registered
+    ? `<span class="badge present">Сабт шуд</span>`
+    : `${code ? `<span class="code-chip">${esc(code)}</span>` : "—"}${item.code_expired ? " <small>(муҳлат гузашт)</small>" : ""} ${code ? `<button class="secondary-btn copy-code" data-code="${esc(code)}" type="button">Нусха</button>` : ""}`;
+  return `${status} <button class="secondary-btn regen-code" data-user="${userId}" data-registered="${item.registered ? 1 : 0}" type="button">${item.registered ? "Барқарорсозии дастрасӣ" : "Рамзи нав"}</button>`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Нусха шуд");
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = text;
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand("copy");
+    input.remove();
+    toast("Нусха шуд");
+  }
+}
+
+function showCodeModal(title, name, phone, code) {
+  openModal(title,`
+    <div class="panel-body code-box">
+      <p><strong>${esc(name)}</strong><br>${esc(phone || "")}</p>
+      <div class="code-chip" id="shownCode">${esc(code)}</div>
+      <p><button class="primary-btn" id="copyShownCode" type="button">Нусха кардан</button></p>
+      <p class="code-note">Ин рамз якбора аст. Корбар бо рақами телефон ва ин рамз дар саҳифаи «Сабти ном» рамзи шахсии худро месозад.</p>
+    </div><div class="modal-actions"><button class="secondary-btn" id="closeDetails" type="button">Пӯшидан</button></div>`);
+  $("#copyShownCode").addEventListener("click",()=>copyText(code));
+  $("#closeDetails").addEventListener("click",closeModal);
+}
+
+function bindCodeButtons(reload) {
+  $$(".copy-code").forEach(button=>button.addEventListener("click",()=>copyText(button.dataset.code)));
+  $$(".regen-code").forEach(button=>button.addEventListener("click",async()=>{
+    const warn = button.dataset.registered==="1"
+      ? "Рамзи шахсии ҷории корбар бекор мешавад ва ӯ бояд аз нав сабти ном кунад. Давом медиҳед?"
+      : "Рамзи пештараи бақайдгирӣ бекор мешавад. Рамзи нав сохта шавад?";
+    if (!confirm(warn)) return;
+    try {
+      await api(`/api/users/${button.dataset.user}/regenerate-code`,{method:"POST",body:"{}"});
+      toast("Рамзи нав сохта шуд");
+      reload();
+    } catch(error){toast(error.message);}
+  }));
+}
+
+async function facultyOptions() {
+  try { return await (await api("/api/faculties")).json(); } catch { return []; }
+}
+const facultyList = list => `<datalist id="facultyList">${list.map(f=>`<option value="${esc(f)}"></option>`).join("")}</datalist>`;
+
 function init() {
   if (state.token && state.user) showApp();
   $("#loginForm").addEventListener("submit", login);
-  $$(".demo-accounts button").forEach(button => button.addEventListener("click", () => {
-    $("#username").value = button.dataset.user;
-    $("#password").value = "123456";
-  }));
+  $("#registerForm").addEventListener("submit", registerAccount);
+  $("#tabLogin").addEventListener("click", () => switchAuthTab("login"));
+  $("#tabRegister").addEventListener("click", () => switchAuthTab("register"));
   $("#logoutBtn").addEventListener("click", logout);
   $("#topLogoutBtn").addEventListener("click", logout);
   $("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
   $("#notificationBtn").addEventListener("click", () => navigate("notifications"));
 }
 
-async function login(event) {
-  event?.preventState;
-  event?.preventDefault();
+function switchAuthTab(tab) {
+  const login = tab === "login";
+  $("#loginForm").classList.toggle("hidden", !login);
+  $("#registerForm").classList.toggle("hidden", login);
+  $("#tabLogin").classList.toggle("active", login);
+  $("#tabRegister").classList.toggle("active", !login);
   $("#loginError").textContent = "";
+  $("#loginInfo").textContent = "";
+}
+
+async function login(event) {
+  event.preventDefault();
+  $("#loginError").textContent = "";
+  $("#loginInfo").textContent = "";
   try {
     const response = await fetch("/api/login", {
       method:"POST", headers:{ "Content-Type":"application/json" },
-      body:JSON.stringify({ username:$("#username").value, password:$("#password").value })
+      body:JSON.stringify({ phone:$("#loginPhone").value, password:$("#loginPassword").value })
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Хато дар воридшавӣ");
     state.token = data.token;
     state.user = data.user;
     localStorage.setItem("uninazorat_token", state.token);
     localStorage.setItem("uninazorat_user", JSON.stringify(state.user));
+    $("#loginPassword").value = "";
     showApp();
+  } catch (error) {
+    $("#loginError").textContent = error.message;
+  }
+}
+
+async function registerAccount(event) {
+  event.preventDefault();
+  $("#loginError").textContent = "";
+  $("#loginInfo").textContent = "";
+  if ($("#regPassword").value !== $("#regPassword2").value) {
+    $("#loginError").textContent = "Рамзҳо мувофиқат намекунанд";
+    return;
+  }
+  try {
+    const phone = $("#regPhone").value;
+    const response = await fetch("/api/register", {
+      method:"POST", headers:{ "Content-Type":"application/json" },
+      body:JSON.stringify({ phone, code:$("#regCode").value, password:$("#regPassword").value })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Хато дар сабти ном");
+    $("#registerForm").reset();
+    switchAuthTab("login");
+    $("#loginPhone").value = phone;
+    $("#loginPassword").value = "";
+    $("#loginInfo").textContent = "Сабти ном анҷом шуд. Акнун бо рақами телефон ва рамзи шахсии худ ворид шавед.";
   } catch (error) {
     $("#loginError").textContent = error.message;
   }
@@ -83,9 +186,9 @@ async function logout() {
   state.user = null;
   $("#appShell").classList.add("hidden");
   $("#loginScreen").classList.remove("hidden");
-  $("#username").value = "";
-  $("#password").value = "";
-  $("#loginError").textContent = "";
+  $("#loginForm").reset();
+  $("#registerForm").reset();
+  switchAuthTab("login");
 }
 
 function showApp() {
@@ -186,19 +289,38 @@ async function renderDashboard() {
     return;
   }
   const s = data.stats;
-  $("#content").innerHTML = `
-    <div class="stats-grid">
-      ${statCard("👥","Донишҷӯён",s.students)}
-      ${statCard("👨‍🏫","Омӯзгорон",s.teachers)}
-      ${statCard("▦","Гурӯҳҳо",s.groups)}
-      ${statCard("▤","Фанҳо",s.subjects)}
-    </div>
-    <div class="stats-grid">
-      ${statCard("✓","Ҳозир",s.present)}
-      ${statCard("!","Ғоиб",s.absent)}
-      ${statCard("?","Бо сабаб",s.excused)}
-      ${statCard("Σ","Ҳамаи сабтҳо",s.attendance)}
-    </div>
+  const teacherView = state.user.role === "TEACHER";
+  const cards = teacherView
+    ? `<div class="stats-grid">
+        ${statCard("👥","Донишҷӯёни гурӯҳҳои ман",s.students)}
+        ${statCard("▦","Гурӯҳҳои ман",s.groups)}
+        ${statCard("✓","Ҳозирон",s.present)}
+        ${statCard("!","Ғоибон (ҳамагӣ)",s.absentTotal)}
+      </div>
+      <div class="stats-grid">
+        ${statCard("!","Ғоиб бе сабаб",s.absent)}
+        ${statCard("?","Ғоиб бо сабаб",s.excused)}
+      </div>`
+    : `<div class="stats-grid">
+        ${statCard("👥","Донишҷӯён",s.students)}
+        ${statCard("👨‍🏫","Омӯзгорон",s.teachers)}
+        ${statCard("▦","Гурӯҳҳо",s.groups)}
+        ${statCard("▤","Фанҳо",s.subjects)}
+      </div>
+      <div class="stats-grid">
+        ${statCard("✓","Ҳозирон",s.present)}
+        ${statCard("!","Ғоиб бе сабаб",s.absent)}
+        ${statCard("?","Ғоиб бо сабаб",s.excused)}
+        ${statCard("Σ","Ҳамаи сабтҳо",s.attendance)}
+      </div>`;
+  const groupsPanel = data.groups?.length ? `<div class="panel"><div class="panel-header"><h2>${teacherView?"Гурӯҳҳои ман":"Гурӯҳҳо"}</h2></div>
+    <div class="table-wrap"><table><thead><tr><th>Гурӯҳ</th><th>Донишҷӯён</th><th>Ҳозир</th><th>Ғоиб бе сабаб</th><th>Ғоиб бо сабаб</th></tr></thead>
+    <tbody>${data.groups.map(g=>`<tr><td><strong>${esc(g.name)}</strong></td><td>${esc(g.student_count)}</td><td>${esc(g.present)}</td><td>${esc(g.absent)}</td><td>${esc(g.excused)}</td></tr>`).join("")}</tbody></table></div></div>`
+    : (teacherView ? `<div class="panel"><div class="empty-state">Ба шумо ҳоло гурӯҳе вобаста карда нашудааст.</div></div>` : "");
+  const studentsPanel = teacherView && data.students?.length ? `<div class="panel"><div class="panel-header"><h2>Рӯйхати донишҷӯёни гурӯҳҳои ман</h2></div>
+    <div class="table-wrap"><table><thead><tr><th>Ному насаб</th><th>Гурӯҳ</th><th>Курс</th><th>Ҳозир</th><th>Ғоиб бе сабаб</th><th>Ғоиб бо сабаб</th></tr></thead>
+    <tbody>${data.students.map(st=>`<tr><td><strong>${esc(st.full_name)}</strong></td><td>${esc(st.group_name||"—")}</td><td>${esc(st.course||"—")}</td><td>${esc(st.present)}</td><td>${esc(st.absent)}</td><td>${esc(st.excused)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
+  $("#content").innerHTML = `${cards}${groupsPanel}${studentsPanel}
     ${data.schedule?.length ? `<div class="panel"><div class="panel-header"><h2>Ҷадвали дарсии ман</h2></div><div class="panel-body">${scheduleGrid(data.schedule)}</div></div>` : ""}`;
 }
 
@@ -243,8 +365,7 @@ async function renderStudents() {
   $("#studentCourse").addEventListener("change",filterStudents);
   $("#addStudent")?.addEventListener("click",()=>openStudentModal(groups));
   bindStudentDeletes();
-  $$(".view-student").forEach(button=>button.addEventListener("click",()=>openStudentDetails(button.dataset.id)));
-  bindStudentDeletes();
+  bindCodeButtons(()=>navigate("students"));
 }
 
 function bindStudentDeletes() {
@@ -256,13 +377,14 @@ function bindStudentDeletes() {
 
 function studentTable(students,groups) {
   if (!students.length) return `<div class="empty-state">Донишҷӯ ёфт нашуд.</div>`;
-  return `<div class="table-wrap"><table><thead><tr><th>Ному насаб</th><th>Рақами донишҷӯӣ</th><th>Гурӯҳ</th><th>Курс</th><th>Ихтисос</th><th>Амалиёт</th></tr></thead>
+  const admin = state.user.role==="ADMIN";
+  return `<div class="table-wrap"><table><thead><tr><th>Ному насаб</th><th>Рақами донишҷӯӣ</th>${admin?"<th>Телефон</th>":""}<th>Гурӯҳ</th><th>Курс</th><th>Ихтисос</th>${admin?"<th>Рамзи бақайдгирӣ</th>":""}<th>Амалиёт</th></tr></thead>
     <tbody>${students.map(s=>`<tr data-row>
-      <td><strong>${esc(s.full_name)}</strong></td><td>${esc(s.student_number)}</td><td>${esc(s.group_name||"—")}</td>
-      <td>${esc(s.course||"—")}</td><td>${esc(s.specialty||"—")}</td>
+      <td><strong>${esc(s.full_name)}</strong></td><td>${esc(s.student_number)}</td>${admin?`<td>${esc(s.phone||"—")}</td>`:""}<td>${esc(s.group_name||"—")}</td>
+      <td>${esc(s.course||"—")}</td><td>${esc(s.specialty||"—")}</td>${admin?`<td>${codeCell(s,s.user_id)}</td>`:""}
       <td>
         <button class="secondary-btn view-student" data-id="${s.id}" type="button">Дидан</button>
-        ${state.user.role==="ADMIN"?`<button class="danger-btn delete-student" data-id="${s.id}" data-name="${esc(s.full_name)}" type="button">Ҳазф</button>`:""}
+        ${admin?`<button class="danger-btn delete-student" data-id="${s.id}" data-name="${esc(s.full_name)}" type="button">Ҳазф</button>`:""}
       </td>
     </tr>`).join("")}</tbody></table></div>`;
 }
@@ -271,11 +393,12 @@ async function filterStudents() {
   const params = new URLSearchParams({search:$("#studentSearch").value,groupId:$("#studentGroup").value,course:$("#studentCourse").value});
   const res = await api("/api/students?"+params);
   const students = await res.json();
-  const tableWrap = $(".panel>.table-wrap");
+  const tableWrap = $(".panel>.table-wrap") || $(".panel>.empty-state");
   if (tableWrap) tableWrap.remove();
   const panelBody = $(".panel");
-  if (panelBody) panelBody.insertAdjacentHTML("beforeend",studentTable(students,[]).replace('<div class="table-wrap">','<div class="table-wrap">'));
-  $$(".view-student").forEach(button=>button.addEventListener("click",()=>openStudentDetails(button.dataset.id)));
+  if (panelBody) panelBody.insertAdjacentHTML("beforeend",studentTable(students,[]));
+  bindStudentDeletes();
+  bindCodeButtons(()=>navigate("students"));
 }
 
 function openModal(title,body,onSubmit) {
@@ -302,17 +425,20 @@ async function deleteRecord(url,label,onDeleted) {
   }
 }
 
-function openStudentModal(groups,student=null) {
+async function openStudentModal(groups,student=null) {
+  const faculties = await facultyOptions();
   openModal(student?"Таҳрири маълумоти донишҷӯ":"Илова кардани донишҷӯ",`
     <form id="modalForm"><div class="panel-body"><div class="form-grid">
       <label>Ному насаб<input name="fullName" value="${esc(student?.full_name||"")}" required></label>
-      <label>Рақами донишҷӯӣ<input name="studentNumber" value="${esc(student?.student_number||"")}" required></label>
-      <label>Факултет<input name="faculty" value="${esc(student?.faculty||"")}" ></label>
-      <label>Ихтисос<input name="specialty" value="${esc(student?.specialty||"")}" ></label>
-      <label>Курс<select name="course">${[1,2,3,4].map(n=>`<option value="${n}" ${Number(student?.course)==n?"selected":""}>${n}</option>`).join("")}</select></label>
-      <label>Гурӯҳ<select name="groupId"><option value="">Интихоб кунед</option>${groups.map(g=>`<option value="${g.id}" ${Number(student?.group_id)==g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
-      ${student?"":`<label>Номи корбар<input name="username" value=""></label><label>Парол<input name="password" type="password" value="123456"></label>`}
-    </div></div><div class="modal-actions"><button class="secondary-btn" type="button" id="cancelModal">Бекор кардан</button><button class="primary-btn" type="submit">Захира кардан</button></div></form>`,
+      <label>Рақами телефон<input name="phone" type="tel" placeholder="+992 ..." value="${esc(student?.phone||"")}" required></label>
+      <label>Факултет<input name="faculty" list="facultyList" value="${esc(student?.faculty||"")}" required></label>
+      <label>Ихтисос<input name="specialty" value="${esc(student?.specialty||"")}" required></label>
+      <label>Курс<select name="course">${[1,2,3,4,5,6].map(n=>`<option value="${n}" ${Number(student?.course)==n?"selected":""}>${n}</option>`).join("")}</select></label>
+      <label>Рақами гурӯҳ<select name="groupId" required><option value="">Интихоб кунед</option>${groups.map(g=>`<option value="${g.id}" ${Number(student?.group_id)==g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+      ${student?`<label class="full">Рақами донишҷӯӣ<input name="studentNumber" value="${esc(student.student_number||"")}"></label>`:""}
+    </div>${facultyList(faculties)}
+    ${student?"":`<p class="code-note">Пас аз илова кардан барои донишҷӯ рамзи бақайдгирии алоҳида сохта мешавад.</p>`}</div>
+    <div class="modal-actions"><button class="secondary-btn" type="button" id="cancelModal">Бекор кардан</button><button class="primary-btn" type="submit">${student?"Захира кардан":"Илова кардан"}</button></div></form>`,
     async event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -320,8 +446,11 @@ function openStudentModal(groups,student=null) {
       body.course = Number(body.course);
       body.groupId = body.groupId ? Number(body.groupId) : null;
       try {
-        await api(student?`/api/students/${student.id}`:"/api/students",{method:student?"PUT":"POST",body:JSON.stringify(body)});
-        closeModal();toast("Маълумот захира шуд");navigate("students");
+        const response = await api(student?`/api/students/${student.id}`:"/api/students",{method:student?"PUT":"POST",body:JSON.stringify(body)});
+        const saved = await response.json();
+        closeModal();navigate("students");
+        if (!student) showCodeModal("Донишҷӯ илова шуд",body.fullName,body.phone,saved.registrationCode);
+        else toast("Маълумот захира шуд");
       } catch(error){toast(error.message);}
     });
   $("#cancelModal").addEventListener("click",closeModal);
@@ -337,6 +466,7 @@ async function openStudentDetails(id) {
     <div class="panel-body"><div class="form-grid">
       <label>Ному насаб<input value="${esc(student.full_name)}" disabled></label>
       <label>Рақами донишҷӯӣ<input value="${esc(student.student_number)}" disabled></label>
+      <label>Телефон<input value="${esc(student.phone||"—")}" disabled></label>
       <label>Факултет<input value="${esc(student.faculty||"—")}" disabled></label>
       <label>Ихтисос<input value="${esc(student.specialty||"—")}" disabled></label>
       <label>Курс<input value="${esc(student.course||"—")}" disabled></label>
@@ -351,11 +481,14 @@ async function openStudentDetails(id) {
 async function renderTeachers() {
   const [teachersRes,subjectsRes,groupsRes] = await Promise.all([api("/api/teachers"),api("/api/subjects"),api("/api/groups")]);
   const [teachers,subjects,groups] = await Promise.all([teachersRes.json(),subjectsRes.json(),groupsRes.json()]);
+  const admin = state.user.role==="ADMIN";
+  const groupNames = ids => ids.map(id=>groups.find(g=>g.id===id)?.name).filter(Boolean).join(", ")||"—";
   $("#content").innerHTML = `<div class="panel"><div class="panel-header"><h2>Рӯйхати омӯзгорон</h2>
-    ${state.user.role==="ADMIN"?`<button class="primary-btn" id="addTeacher" type="button">+ Илова кардани омӯзгор</button>`:""}</div>
-    <div class="table-wrap"><table><thead><tr><th>Ному насаб</th><th>Кафедра</th><th>Ҳолат</th><th>Амалиёт</th></tr></thead>
-    <tbody>${teachers.map(t=>`<tr><td>${esc(t.full_name)}</td><td>${esc(t.department||"—")}</td><td><span class="status-dot ${t.active?"":"inactive"}"></span>${t.active?"Фаъол":"Ғайрифаъол"}</td>
-    <td>${state.user.role==="ADMIN"?`<button class="secondary-btn edit-teacher" data-id="${t.id}" type="button">Таҳрир/вобастагӣ</button> <button class="danger-btn delete-teacher" data-id="${t.id}" data-name="${esc(t.full_name)}" type="button">Ҳазф</button>`:"—"}</td></tr>`).join("")}</tbody></table></div></div>`;
+    ${admin?`<button class="primary-btn" id="addTeacher" type="button">+ Илова кардани омӯзгор</button>`:""}</div>
+    <div class="table-wrap"><table><thead><tr><th>Ному насаб</th><th>Телефон</th><th>Кафедра</th><th>Гурӯҳҳо</th><th>Ҳолат</th>${admin?"<th>Рамзи бақайдгирӣ</th>":""}<th>Амалиёт</th></tr></thead>
+    <tbody>${teachers.map(t=>`<tr><td>${esc(t.full_name)}</td><td>${esc(t.phone||"—")}</td><td>${esc(t.department||"—")}</td><td>${esc(groupNames(t.group_ids))}</td><td><span class="status-dot ${t.active?"":"inactive"}"></span>${t.active?"Фаъол":"Ғайрифаъол"}</td>
+    ${admin?`<td>${codeCell(t,t.user_id)}</td>`:""}
+    <td>${admin?`<button class="secondary-btn edit-teacher" data-id="${t.id}" type="button">Таҳрир/вобастагӣ</button> <button class="danger-btn delete-teacher" data-id="${t.id}" data-name="${esc(t.full_name)}" type="button">Ҳазф</button>`:"—"}</td></tr>`).join("")}</tbody></table></div></div>`;
   $("#addTeacher")?.addEventListener("click",()=>openTeacherModal(subjects,groups));
   $$(".edit-teacher").forEach(button=>button.addEventListener("click",()=>{
     const teacher=teachers.find(t=>String(t.id)==button.dataset.id);
@@ -364,30 +497,41 @@ async function renderTeachers() {
   $$(".delete-teacher").forEach(button=>button.addEventListener("click",()=>{
     deleteRecord(`/api/teachers/${button.dataset.id}`,button.dataset.name,()=>navigate("teachers"));
   }));
+  bindCodeButtons(()=>navigate("teachers"));
 }
 
-function openTeacherModal(subjects,groups,teacher=null) {
+const checkList = (name,items,selected=[]) => items.map(i=>`<label><input type="checkbox" name="${name}" value="${i.id}" ${selected.includes(i.id)?"checked":""}> ${esc(i.name)}</label>`).join("");
+
+async function openTeacherModal(subjects,groups,teacher=null) {
+  const faculties = await facultyOptions();
   openModal(teacher?"Таҳрири омӯзгор":"Илова кардани омӯзгор",`
     <form id="modalForm"><div class="panel-body"><div class="form-grid">
       <label>Ному насаб<input name="fullName" value="${esc(teacher?.full_name||"")}" required></label>
+      <label>Рақами телефон<input name="phone" type="tel" placeholder="+992 ..." value="${esc(teacher?.phone||"")}" required></label>
       <label>Кафедра<input name="department" value="${esc(teacher?.department||"")}" ></label>
-      ${teacher?"":`<label>Номи корбар<input name="username"></label><label>Парол<input name="password" type="password" value="123456"></label>`}
-    </div>
-      <h3>Фанҳои вобаста</h3><div class="toolbar">${subjects.map(s=>`<label><input type="checkbox" name="subjectIds" value="${s.id}"> ${esc(s.name)}</label>`).join("")}</div>
-      <h3>Гурӯҳҳои вобаста</h3><div class="toolbar">${groups.map(g=>`<label><input type="checkbox" name="groupIds" value="${g.id}"> ${esc(g.name)}</label>`).join("")}</div>
-    </div><div class="modal-actions"><button class="secondary-btn" id="cancelModal" type="button">Бекор кардан</button><button class="primary-btn" type="submit">Захира кардан</button></div></form>`,
+      <label>Факултет<input name="faculty" list="facultyList" value="${esc(teacher?.faculty||"")}"></label>
+    </div>${facultyList(faculties)}
+      <h3>Фанҳои вобаста</h3><div class="toolbar">${checkList("subjectIds",subjects,teacher?.subject_ids||[])}</div>
+      <h3>Гурӯҳҳои вобаста</h3><div class="toolbar">${checkList("groupIds",groups,teacher?.group_ids||[])}</div>
+      ${teacher?"":`<p class="code-note">Пас аз илова кардан барои омӯзгор рамзи бақайдгирии алоҳида сохта мешавад.</p>`}
+    </div><div class="modal-actions"><button class="secondary-btn" id="cancelModal" type="button">Бекор кардан</button><button class="primary-btn" type="submit">${teacher?"Захира кардан":"Илова кардан"}</button></div></form>`,
     async event=>{
       event.preventDefault();
       const form=event.currentTarget;
-      const body=Object.fromEntries(new FormData(form));
+      const values=Object.fromEntries(new FormData(form));
+      const subjectIds=[...form.querySelectorAll('[name="subjectIds"]:checked')].map(el=>Number(el.value));
+      const groupIds=[...form.querySelectorAll('[name="groupIds"]:checked')].map(el=>Number(el.value));
+      const body={fullName:values.fullName,phone:values.phone,department:values.department,faculty:values.faculty};
       try {
-        const response=await api(teacher?`/api/teachers/${teacher.id}`:"/api/teachers",{method:teacher?"PUT":"POST",body:JSON.stringify(body)});
-        const saved=await response.json();
-        const teacherId=teacher?.id||saved.id;
-        const subjectIds=[...form.querySelectorAll('[name="subjectIds"]:checked')].map(el=>Number(el.value));
-        const groupIds=[...form.querySelectorAll('[name="groupIds"]:checked')].map(el=>Number(el.value));
-        await api(`/api/teachers/${teacherId}/links`,{method:"POST",body:JSON.stringify({subjectIds,groupIds})});
-        closeModal();toast("Маълумот захира шуд");navigate("teachers");
+        if (teacher) {
+          await api(`/api/teachers/${teacher.id}`,{method:"PUT",body:JSON.stringify(body)});
+          await api(`/api/teachers/${teacher.id}/links`,{method:"POST",body:JSON.stringify({subjectIds,groupIds})});
+          closeModal();toast("Маълумот захира шуд");navigate("teachers");
+        } else {
+          const saved=await (await api("/api/teachers",{method:"POST",body:JSON.stringify({...body,subjectIds,groupIds})})).json();
+          closeModal();navigate("teachers");
+          showCodeModal("Омӯзгор илова шуд",body.fullName,body.phone,saved.registrationCode);
+        }
       }catch(error){toast(error.message);}
     });
   $("#cancelModal").addEventListener("click",closeModal);
@@ -397,8 +541,8 @@ async function renderGroups() {
   const groups=await (await api("/api/groups")).json();
   $("#content").innerHTML=`<div class="panel"><div class="panel-header"><h2>Гурӯҳҳо</h2>
     ${state.user.role==="ADMIN"?`<button class="primary-btn" id="addGroup" type="button">+ Сохтан</button>`:""}</div>
-    <div class="table-wrap"><table><thead><tr><th>Номи гурӯҳ</th><th>Курс</th><th>Ихтисос</th><th>Шумораи донишҷӯён</th><th>Амалиёт</th></tr></thead>
-    <tbody>${groups.map(g=>`<tr><td><strong>${esc(g.name)}</strong></td><td>${esc(g.course||"—")}</td><td>${esc(g.specialty||"—")}</td><td>${esc(g.student_count||0)}</td>
+    <div class="table-wrap"><table><thead><tr><th>Номи гурӯҳ</th><th>Факултет</th><th>Курс</th><th>Ихтисос</th><th>Шумораи донишҷӯён</th><th>Амалиёт</th></tr></thead>
+    <tbody>${groups.map(g=>`<tr><td><strong>${esc(g.name)}</strong></td><td>${esc(g.faculty||"—")}</td><td>${esc(g.course||"—")}</td><td>${esc(g.specialty||"—")}</td><td>${esc(g.student_count||0)}</td>
     <td><button class="secondary-btn group-students" data-id="${g.id}" type="button">Донишҷӯён</button>
     ${state.user.role==="ADMIN"?`<button class="secondary-btn edit-group" data-id="${g.id}" type="button">Таҳрир</button> <button class="danger-btn delete-group" data-id="${g.id}" data-name="${esc(g.name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
   $("#addGroup")?.addEventListener("click",()=>openGroupModal(groups));
@@ -411,7 +555,8 @@ function openGroupModal(groups=[],group=null) {
   openModal(group?"Таҳрири гурӯҳ":"Сохтан ё илова кардани гурӯҳ",`
     <form id="modalForm"><div class="panel-body"><div class="form-grid">
       <label>Номи гурӯҳ<input name="name" value="${esc(group?.name||"")}" required></label>
-      <label>Курс<select name="course">${[1,2,3,4].map(n=>`<option value="${n}" ${Number(group?.course)==n?"selected":""}>${n}</option>`).join("")}</select></label>
+      <label>Курс<select name="course">${[1,2,3,4,5,6].map(n=>`<option value="${n}" ${Number(group?.course)==n?"selected":""}>${n}</option>`).join("")}</select></label>
+      <label class="full">Факултет<input name="faculty" value="${esc(group?.faculty||"")}"></label>
       <label class="full">Ихтисос<input name="specialty" value="${esc(group?.specialty||"")}"></label>
     </div></div><div class="modal-actions"><button class="secondary-btn" id="cancelModal" type="button">Бекор кардан</button><button class="primary-btn" type="submit">${group?"Захира кардан":"Сохтан"}</button></div></form>`,
     async event=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget));body.course=Number(body.course);try{await api(group?`/api/groups/${group.id}`:"/api/groups",{method:group?"PUT":"POST",body:JSON.stringify(body)});closeModal();toast("Гурӯҳ захира шуд");navigate("groups");}catch(error){toast(error.message);}});
@@ -583,8 +728,7 @@ async function renderReports() {
     </div></div></div>`;
   const download=async format=>{
     const params=new URLSearchParams({date:$("#reportDate").value,groupId:$("#reportGroup").value,subjectId:$("#reportSubject").value});
-    params.set("token",state.token);
-    window.open(`/api/reports/${format}?${params}`,"_blank");
+    try { await downloadFile(`/api/reports/${format}?${params}`,`davomat.${format}`); } catch(error){ toast(error.message); }
   };
   $("#reportPdf").addEventListener("click",()=>download("pdf"));
   $("#reportExcel").addEventListener("click",()=>download("xlsx"));
@@ -621,9 +765,10 @@ async function renderAnnouncements() {
   $("#content").innerHTML=`<div class="panel"><div class="panel-header"><h2>Эълонҳо ва маводи таълимӣ</h2>
     ${["ADMIN","DEAN","DEPUTY_DEAN","TEACHER"].includes(state.user.role)?`<button class="primary-btn" id="addAnnouncement" type="button">+ Эълон/мавод</button>`:""}</div>
     <div class="panel-body">${announcements.length?announcements.map(a=>`<article class="schedule-card" style="margin-bottom:10px"><strong>${esc(a.title)}</strong><span>${esc(a.author_name)} • ${esc(a.created_at)}</span><p>${esc(a.body)}</p>${state.user.role==="ADMIN"||a.author_id===state.user.id?`<button class="danger-btn delete-announcement" data-id="${a.id}" data-name="${esc(a.title)}" type="button">Ҳазф</button>`:""}</article>`).join(""):`<div class="empty-state">Эълон вуҷуд надорад.</div>`}
-    ${attachments.length?`<h3>Файлҳои боршуда</h3><div class="table-wrap"><table><thead><tr><th>Ном</th><th>Навъ</th><th>Амалиёт</th></tr></thead><tbody>${attachments.map(a=>`<tr><td>${esc(a.original_name)}</td><td>${esc(a.mime_type||"Файл")}</td><td><a class="secondary-btn" href="/uploads/${encodeURIComponent(a.stored_name)}" target="_blank">Кушодан</a> ${state.user.role==="ADMIN"||a.owner_id===state.user.id?`<button class="danger-btn delete-attachment" data-id="${a.id}" data-name="${esc(a.original_name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div>`:""}
+    ${attachments.length?`<h3>Файлҳои боршуда</h3><div class="table-wrap"><table><thead><tr><th>Ном</th><th>Навъ</th><th>Амалиёт</th></tr></thead><tbody>${attachments.map(a=>`<tr><td>${esc(a.original_name)}</td><td>${esc(a.mime_type||"Файл")}</td><td><button class="secondary-btn open-file" data-stored="${esc(a.stored_name)}" data-name="${esc(a.original_name)}" type="button">Боргирӣ</button> ${state.user.role==="ADMIN"||a.owner_id===state.user.id?`<button class="danger-btn delete-attachment" data-id="${a.id}" data-name="${esc(a.original_name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div>`:""}
     </div></div>`;
   $("#addAnnouncement")?.addEventListener("click",openAnnouncementModal);
+  $$(".open-file").forEach(button=>button.addEventListener("click",()=>downloadFile(`/api/files/${encodeURIComponent(button.dataset.stored)}`,button.dataset.name).catch(error=>toast(error.message))));
   $$(".delete-announcement").forEach(button=>button.addEventListener("click",()=>{
     deleteRecord(`/api/announcements/${button.dataset.id}`,button.dataset.name,()=>navigate("announcements"));
   }));
@@ -658,21 +803,14 @@ function openAnnouncementModal() {
 async function renderUsers() {
   const users=await (await api("/api/users")).json();
   $("#content").innerHTML=`<div class="panel"><div class="panel-header"><h2>Ҳисобҳо ва ҳуқуқи дастрасӣ</h2>
-    <button class="primary-btn" id="addUser" type="button">+ Ҳисоб нав</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Ном</th><th>Номи корбар</th><th>Нақш</th><th>Ҳолат</th><th>Амалиёт</th></tr></thead>
-    <tbody>${users.map(u=>`<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${roleNames[u.role]}</td>
+    <button class="primary-btn" id="addUser" type="button">+ Илова кардани корманд</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Ном</th><th>Телефон</th><th>Нақш</th><th>Факултет</th><th>Ҳолат</th><th>Рамзи бақайдгирӣ</th><th>Амалиёт</th></tr></thead>
+    <tbody>${users.map(u=>`<tr><td>${esc(u.full_name)}</td><td>${esc(u.phone||"—")}</td><td>${roleNames[u.role]}</td><td>${esc(u.faculty||"—")}</td>
     <td><span class="status-dot ${u.active?"":"inactive"}"></span>${u.active?"Фаъол":"Ғайрифаъол"}</td>
-    <td><button class="secondary-btn toggle-user" data-id="${u.id}" data-active="${u.active}" type="button">${u.active?"Ғайрифаъол кардан":"Фаъол кардан"}</button> ${u.id!==state.user.id?`<button class="danger-btn delete-user" data-id="${u.id}" data-name="${esc(u.full_name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
-  $("#addUser").addEventListener("click",()=>{
-    openModal("Илова кардани ҳисоби корбар",`
-      <form id="modalForm"><div class="panel-body"><div class="form-grid">
-        <label>Ному насаб<input name="fullName" required></label><label>Номи корбар<input name="username" required></label>
-        <label>Парол<input name="password" type="password" value="123456" required></label>
-        <label>Нақш<select name="role">${Object.entries(roleNames).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
-      </div></div><div class="modal-actions"><button class="secondary-btn" id="cancelModal" type="button">Бекор кардан</button><button class="primary-btn" type="submit">Сохтан</button></div></form>`,
-      async event=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget));try{await api("/api/users",{method:"POST",body:JSON.stringify(body)});closeModal();toast("Ҳисоб сохта шуд");navigate("users");}catch(error){toast(error.message);}});
-    $("#cancelModal").addEventListener("click",closeModal);
-  });
+    <td>${u.id!==state.user.id&&u.phone?codeCell(u,u.id):(u.registered?"Сабт шуд":"—")}</td>
+    <td><button class="secondary-btn toggle-user" data-id="${u.id}" data-active="${u.active}" type="button" ${u.id===state.user.id?"disabled":""}>${u.active?"Ғайрифаъол кардан":"Фаъол кардан"}</button> ${u.id!==state.user.id?`<button class="danger-btn delete-user" data-id="${u.id}" data-name="${esc(u.full_name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
+  $("#addUser").addEventListener("click",openEmployeeModal);
+  bindCodeButtons(()=>navigate("users"));
   $$(".toggle-user").forEach(button=>button.addEventListener("click",async()=>{
     try{
       await api(`/api/users/${button.dataset.id}`,{method:"PUT",body:JSON.stringify({active:button.dataset.active==="1"?0:1})});
@@ -682,6 +820,46 @@ async function renderUsers() {
   $$(".delete-user").forEach(button=>button.addEventListener("click",()=>{
     deleteRecord(`/api/users/${button.dataset.id}`,button.dataset.name,()=>navigate("users"));
   }));
+}
+
+async function openEmployeeModal() {
+  const [groups,subjects,faculties]=await Promise.all([api("/api/groups").then(r=>r.json()),api("/api/subjects").then(r=>r.json()),facultyOptions()]);
+  const roles=[["DEAN","Декан"],["DEPUTY_DEAN","Муовини декан"],["TEACHER","Омӯзгор"],["ADMIN","Администратор"]];
+  openModal("Илова кардани корманд",`
+    <form id="modalForm"><div class="panel-body"><div class="form-grid">
+      <label>Ному насаб<input name="fullName" required></label>
+      <label>Рақами телефон<input name="phone" type="tel" placeholder="+992 ..." required></label>
+      <label>Вазифа<select name="role" id="employeeRole">${roles.map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
+      <label>Факултет<input name="faculty" id="employeeFaculty" list="facultyList"></label>
+    </div>${facultyList(faculties)}
+      <div id="teacherLinks" class="hidden">
+        <h3>Гурӯҳҳои вобаста</h3><div class="toolbar">${checkList("groupIds",groups)}</div>
+        <h3>Фанҳои вобаста</h3><div class="toolbar">${checkList("subjectIds",subjects)}</div>
+      </div>
+      <p class="code-note">Пас аз илова кардан барои корманд рамзи бақайдгирии алоҳида сохта мешавад.</p>
+    </div><div class="modal-actions"><button class="secondary-btn" id="cancelModal" type="button">Бекор кардан</button><button class="primary-btn" type="submit">Илова кардан</button></div></form>`,
+    async event=>{
+      event.preventDefault();
+      const form=event.currentTarget;
+      const values=Object.fromEntries(new FormData(form));
+      const body={fullName:values.fullName,phone:values.phone,role:values.role,faculty:values.faculty};
+      if (values.role==="TEACHER") {
+        body.groupIds=[...form.querySelectorAll('[name="groupIds"]:checked')].map(el=>Number(el.value));
+        body.subjectIds=[...form.querySelectorAll('[name="subjectIds"]:checked')].map(el=>Number(el.value));
+      }
+      try{
+        const saved=await (await api("/api/employees",{method:"POST",body:JSON.stringify(body)})).json();
+        closeModal();navigate("users");
+        showCodeModal("Корманд илова шуд",body.fullName,body.phone,saved.registrationCode);
+      }catch(error){toast(error.message);}
+    });
+  const sync=()=>{
+    const role=$("#employeeRole").value;
+    $("#teacherLinks").classList.toggle("hidden",role!=="TEACHER");
+    $("#employeeFaculty").required=role==="DEAN"||role==="DEPUTY_DEAN";
+  };
+  $("#employeeRole").addEventListener("change",sync);sync();
+  $("#cancelModal").addEventListener("click",closeModal);
 }
 
 async function renderActivity() {
@@ -710,7 +888,7 @@ async function renderBackup() {
   $("#content").innerHTML=`<div class="panel"><div class="panel-header"><h2>Нусхабардории маълумот</h2></div>
     <div class="panel-body"><p>Нусхаи пурраи пойгоҳи маълумотро дар шакли JSON боргирӣ кунед.</p>
     <button class="primary-btn" id="downloadBackup" type="button">⬇ Нусхаи резервӣ</button></div></div>`;
-  $("#downloadBackup").addEventListener("click",()=>window.open(`/api/backup?token=${encodeURIComponent(state.token)}`,"_blank"));
+  $("#downloadBackup").addEventListener("click",()=>downloadFile("/api/backup","uninazorat-backup.json").catch(error=>toast(error.message)));
 }
 
 async function renderNotifications() {
@@ -738,8 +916,19 @@ async function renderProfile() {
     <div class="panel-body"><div class="form-grid">
       <label>Ному насаб<input value="${esc(state.user.fullName)}" disabled></label>
       <label>Нақши корбар<input value="${roleNames[state.user.role]}" disabled></label>
-      <label class="full">Номи корбар<input value="${esc(state.user.username)}" disabled></label>
-    </div></div></div>`;
+      <label class="full">Рақами телефон<input value="${esc(state.user.phone||state.user.username||"")}" disabled></label>
+    </div></div></div>
+    <div class="panel"><div class="panel-header"><h2>Тағйири рамзи шахсӣ</h2></div>
+    <form id="passwordForm"><div class="panel-body"><div class="form-grid">
+      <label>Рамзи ҷорӣ<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+      <label>Рамзи нав (на камтар аз 8 аломат)<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+    </div></div><div class="modal-actions"><button class="primary-btn" type="submit">Тағйир додан</button></div></form></div>`;
+  $("#passwordForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const body=Object.fromEntries(new FormData(event.currentTarget));
+    try{await api("/api/me/password",{method:"POST",body:JSON.stringify(body)});event.currentTarget.reset();toast("Рамзи шахсӣ тағйир ёфт");}
+    catch(error){toast(error.message);}
+  });
 }
 
 init();
