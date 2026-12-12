@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+uninazorat.db
+uninazorat.db-*
+uploads/
+data/
+*.log
+.DS_Store
