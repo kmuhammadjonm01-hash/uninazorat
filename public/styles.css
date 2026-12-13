@@ -140,3 +140,14 @@ tbody tr:hover { background:#fafcff; }
   .peer-list { border-right:0;border-bottom:1px solid var(--border);display:flex;overflow:auto; }
   .peer { min-width:150px; }
 }
+
+/* Воридшавӣ / сабти ном / рамзҳои бақайдгирӣ */
+.auth-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:0 0 16px; background:#eef5fb; padding:4px; border-radius:12px; }
+.auth-tab { border:0; border-radius:9px; padding:10px; background:transparent; color:var(--navy); font-weight:700; cursor:pointer; }
+.auth-tab.active { background:white; box-shadow:0 1px 4px rgba(10,40,80,.12); }
+.hint-text { margin:0; color:var(--muted); font-size:13px; }
+.success-text { color:#1f8a52; min-height:20px; font-size:13px; }
+.code-chip { display:inline-block; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:700; letter-spacing:.08em; background:#eef5fb; color:var(--navy); border-radius:8px; padding:5px 9px; }
+.code-box { text-align:center; padding:18px 8px; }
+.code-box .code-chip { font-size:26px; padding:12px 18px; }
+.code-note { color:var(--muted); font-size:13px; margin:12px 0 0; }
