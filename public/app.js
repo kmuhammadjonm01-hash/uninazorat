@@ -106,7 +106,40 @@ async function facultyOptions() {
 }
 const facultyList = list => `<datalist id="facultyList">${list.map(f=>`<option value="${esc(f)}"></option>`).join("")}</datalist>`;
 
+function showLogin() {
+  $("#landing").classList.add("hidden");
+  $("#loginScreen").classList.remove("hidden");
+  window.scrollTo(0, 0);
+  setTimeout(() => $("#loginPhone")?.focus({ preventScroll: true }), 50);
+}
+function showLanding() {
+  $("#loginScreen").classList.add("hidden");
+  $("#landing").classList.remove("hidden");
+  window.scrollTo(0, 0);
+}
+
+function initLanding() {
+  $$("[data-open-login]").forEach(b => b.addEventListener("click", showLogin));
+  $("#backToLanding").addEventListener("click", showLanding);
+  const video = $("#heroVideo");
+  // Агар файли видео вуҷуд надошта бошад, ҷойи омодаи аниматсионӣ намоён мемонад.
+  const hasSource = () => video.readyState >= 2;
+  video.addEventListener("loadeddata", () => video.classList.add("ready"));
+  video.querySelectorAll("source").forEach(src => src.addEventListener("error", () => {
+    if (!video.currentSrc && [...video.querySelectorAll("source")].every(x => x === src || x.dataset.failed)) video.remove();
+    src.dataset.failed = "1";
+  }));
+  if (hasSource()) video.classList.add("ready");
+  video.play?.().catch(() => {});
+  const io = "IntersectionObserver" in window ? new IntersectionObserver(entries => entries.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+  }), { threshold: .2 }) : null;
+  $$(".reveal-scroll").forEach(el => io ? io.observe(el) : el.classList.add("in"));
+  if (location.hash === "#login") showLogin();
+}
+
 function init() {
+  initLanding();
   if (state.token && state.user) showApp();
   $("#loginForm").addEventListener("submit", login);
   $("#registerForm").addEventListener("submit", registerAccount);
@@ -193,6 +226,7 @@ async function logout() {
 
 function showApp() {
   $("#loginScreen").classList.add("hidden");
+  $("#landing").classList.add("hidden");
   $("#appShell").classList.remove("hidden");
   $("#profileName").textContent = state.user.fullName;
   $("#profileRole").textContent = roleNames[state.user.role];

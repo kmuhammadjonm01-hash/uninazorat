@@ -6,14 +6,70 @@
   <title>UniNazorat</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div id="loginScreen" class="login-screen">
+  <div id="landing" class="landing">
+    <div class="landing-bg" aria-hidden="true">
+      <video id="heroVideo" class="hero-video" autoplay muted loop playsinline preload="metadata" poster="/logo.jpg" disablepictureinpicture>
+        <source src="/media/hero.webm" type="video/webm">
+        <source src="/media/hero.mp4" type="video/mp4">
+      </video>
+      <div class="bg-orb orb-1"></div><div class="bg-orb orb-2"></div><div class="bg-orb orb-3"></div>
+      <svg class="bg-scales" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M100 20v150M60 170h80M40 50h120M40 50l-24 54h48zM160 50l-24 54h48z"/><circle cx="100" cy="20" r="5"/></svg>
+      <div class="bg-shade"></div>
+    </div>
+
+    <header class="landing-header">
+      <div class="landing-brand">
+        <img src="/logo.jpg" alt="Логотипи UniNazorat" class="landing-logo">
+        <div class="brand-text">
+          <strong>Донишгоҳи миллии Тоҷикистон</strong>
+          <span>Факултети ҳуқуқшиносӣ</span>
+        </div>
+      </div>
+      <button type="button" class="gold-btn small" data-open-login>Ворид шудан</button>
+    </header>
+
+    <main class="landing-hero">
+      <img src="/logo.jpg" alt="" class="hero-logo reveal" style="--d:0s">
+      <p class="hero-kicker reveal" style="--d:.1s">Донишгоҳи миллии Тоҷикистон</p>
+      <p class="hero-faculty reveal" style="--d:.2s">Факултети ҳуқуқшиносӣ</p>
+      <h1 class="hero-title reveal" style="--d:.3s">UniNazorat</h1>
+      <p class="hero-subtitle reveal" style="--d:.4s">Низоми электронии назорати давомоти донишҷӯён</p>
+      <p class="hero-motto reveal" style="--d:.5s">Дониш, қонун ва масъулият — асоси ҷомеаи ҳуқуқбунёд</p>
+      <p class="hero-text reveal" style="--d:.6s">UniNazorat — низоми рақамии идоракунӣ ва назорати давомоти донишҷӯён, ки бо мақсади баланд бардоштани шаффофият, тартибу интизом ва самаранокии раванди таълим дар факултети ҳуқуқшиносӣ таҳия шудааст.</p>
+      <button type="button" class="gold-btn big reveal" style="--d:.7s" data-open-login>Ворид шудан ба низом <span aria-hidden="true">→</span></button>
+      <ul class="feature-row reveal" style="--d:.85s">
+        <li><span class="tick">✓</span>Назорати электронии давомот</li>
+        <li><span class="tick">✓</span>Шаффофият ва ҳисоботдиҳӣ</li>
+        <li><span class="tick">✓</span>Идоракунии ягонаи маълумот</li>
+      </ul>
+    </main>
+
+    <section class="landing-about">
+      <div class="about-card reveal-scroll">
+        <h2>Дар бораи низом</h2>
+        <p>UniNazorat низоми электронии назорати давомоти донишҷӯён буда, барои такмили раванди идоракунӣ, баланд бардоштани масъулиятшиносӣ ва таъмини шаффофияти фаъолияти таълимӣ дар факултети ҳуқуқшиносии Донишгоҳи миллии Тоҷикистон пешбинӣ шудааст.</p>
+        <p class="about-slogan">Интизом дар таълим, шаффофият дар назорат, масъулият дар оянда.</p>
+      </div>
+    </section>
+
+    <footer class="landing-footer">
+      <p><strong>Донишгоҳи миллии Тоҷикистон</strong></p>
+      <p>Факултети ҳуқуқшиносӣ</p>
+      <p>Системаи электронии UniNazorat</p>
+      <p class="copy">© 2026-2027 Ҳамаи ҳуқуқҳо ҳифз шудаанд.</p>
+    </footer>
+  </div>
+
+  <div id="loginScreen" class="login-screen hidden">
+    <div class="landing-bg" aria-hidden="true"><div class="bg-orb orb-1"></div><div class="bg-orb orb-2"></div><div class="bg-shade"></div></div>
     <section class="login-card">
+      <button type="button" class="back-link" id="backToLanding">← Саҳифаи асосӣ</button>
       <img class="brand-logo" src="/logo.jpg" alt="Логотипи UniNazorat">
-      <p class="eyebrow">Системаи назорати давомоти донишҷӯён</p>
+      <p class="eyebrow">Донишгоҳи миллии Тоҷикистон · Факултети ҳуқуқшиносӣ</p>
       <h1>UniNazorat</h1>
       <p class="login-subtitle">Барои идоракунии давомот ба система ворид шавед</p>
       <div class="auth-tabs" role="tablist">
