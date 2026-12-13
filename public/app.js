@@ -817,9 +817,10 @@ async function renderUsers(onlyRoles=null) {
     <tbody>${users.map(u=>`<tr><td>${esc(u.full_name)}</td><td>${esc(u.phone||"—")}</td><td>${roleNames[u.role]}</td><td>${esc(u.faculty||"—")}</td>
     <td><span class="status-dot ${u.active?"":"inactive"}"></span>${u.active?"Фаъол":"Ғайрифаъол"}</td>
     <td>${u.id!==state.user.id&&u.phone?codeCell(u,u.id):(u.registered?"Сабт шуд":"—")}</td>
-    <td><button class="secondary-btn toggle-user" data-id="${u.id}" data-active="${u.active}" type="button" ${u.id===state.user.id?"disabled":""}>${u.active?"Ғайрифаъол кардан":"Фаъол кардан"}</button> ${u.id!==state.user.id?`<button class="danger-btn delete-user" data-id="${u.id}" data-name="${esc(u.full_name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
+    <td>${["DEAN","DEPUTY_DEAN"].includes(u.role)?`<button class="secondary-btn edit-user" data-id="${u.id}" type="button">Таҳрир</button> `:""}<button class="secondary-btn toggle-user" data-id="${u.id}" data-active="${u.active}" type="button" ${u.id===state.user.id?"disabled":""}>${u.active?"Ғайрифаъол кардан":"Фаъол кардан"}</button> ${u.id!==state.user.id?`<button class="danger-btn delete-user" data-id="${u.id}" data-name="${esc(u.full_name)}" type="button">Ҳазф</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>`;
   $("#addUser").addEventListener("click",()=>openEmployeeModal(onlyRoles));
   bindCodeButtons(()=>navigate(page));
+  $$(".edit-user").forEach(button=>button.addEventListener("click",()=>openUserEditModal(users.find(u=>String(u.id)===button.dataset.id),page)));
   $$(".toggle-user").forEach(button=>button.addEventListener("click",async()=>{
     try{
       await api(`/api/users/${button.dataset.id}`,{method:"PUT",body:JSON.stringify({active:button.dataset.active==="1"?0:1})});
@@ -829,6 +830,24 @@ async function renderUsers(onlyRoles=null) {
   $$(".delete-user").forEach(button=>button.addEventListener("click",()=>{
     deleteRecord(`/api/users/${button.dataset.id}`,button.dataset.name,()=>navigate(page));
   }));
+}
+
+async function openUserEditModal(user,page) {
+  const faculties=await facultyOptions();
+  openModal("Таҳрири "+(roleNames[user.role]||"корбар"),`
+    <form id="modalForm"><div class="panel-body"><div class="form-grid">
+      <label>Ному насаб<input name="fullName" value="${esc(user.full_name||"")}" required></label>
+      <label>Рақами телефон<input name="phone" type="tel" value="${esc(user.phone||"")}" required></label>
+      <label class="full">Факултет<input name="faculty" list="facultyList" value="${esc(user.faculty||"")}"></label>
+    </div>${facultyList(faculties)}</div>
+    <div class="modal-actions"><button class="secondary-btn" type="button" id="cancelModal">Бекор кардан</button><button class="primary-btn" type="submit">Захира кардан</button></div></form>`,
+    async event=>{
+      event.preventDefault();
+      const body=Object.fromEntries(new FormData(event.currentTarget));
+      try{await api(`/api/users/${user.id}`,{method:"PUT",body:JSON.stringify(body)});closeModal();toast("Захира шуд");navigate(page);}
+      catch(error){toast(error.message);}
+    });
+  $("#cancelModal").addEventListener("click",closeModal);
 }
 
 async function openEmployeeModal(onlyRoles=null) {
