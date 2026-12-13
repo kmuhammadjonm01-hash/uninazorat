@@ -201,3 +201,21 @@ test("full flow: codes, scoping, one-time use, lockout, persistence", async () =
   assert.equal((await call("GET", "/api/students", { token: again.data.token })).data.length, 3);
   assert.equal((await call("GET", "/api/dashboard", { token: again.data.token })).data.stats.attendance, 3);
 });
+
+test("visibility: faculty spelling variants and group-teacher links", async () => {
+  const admin = (await login(ADMIN_PHONE, ADMIN_PASSWORD)).data.token;
+  const group = await call("POST", "/api/groups", { token: admin, body: { name: "VIS-1", course: 1, faculty: "Факултети Иқтисод" } });
+  assert.equal(group.status, 201);
+  const dean = await onboard(admin, "/api/employees", { fullName: "Декан В", phone: "+992900000771", role: "DEAN", faculty: "иқтисод" }, "dean-password-1");
+  const teacher = await onboard(admin, "/api/employees", { fullName: "Омузгор В", phone: "+992900000772", role: "TEACHER" }, "teach-password-1");
+  const student = await call("POST", "/api/students", { token: admin, body: { fullName: "Донишҷӯ В", phone: "+992900000773", faculty: "Иқтисод", specialty: "X", course: 1, groupId: group.data.id } });
+  assert.equal(student.status, 201, JSON.stringify(student.data));
+  const seen = async t => (await call("GET", "/api/students", { token: t })).data.map(s => s.full_name);
+  assert.ok((await seen(dean.token)).includes("Донишҷӯ В"));
+  assert.ok(!(await seen(teacher.token)).includes("Донишҷӯ В"));
+  const tid = (await call("GET", "/api/teachers", { token: admin })).data.find(t => t.full_name === "Омузгор В").id;
+  assert.equal((await call("PUT", `/api/groups/${group.data.id}/teachers`, { token: admin, body: { teacherIds: [tid] } })).status, 200);
+  assert.ok((await seen(teacher.token)).includes("Донишҷӯ В"));
+  await call("PUT", `/api/groups/${group.data.id}/teachers`, { token: admin, body: { teacherIds: [] } });
+  assert.ok(!(await seen(teacher.token)).includes("Донишҷӯ В"));
+});

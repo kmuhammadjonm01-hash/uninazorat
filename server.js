@@ -402,14 +402,27 @@ const studentOf = user => db.prepare("SELECT id,group_id FROM students WHERE use
 const nonEmpty = value => typeof value === "string" && value.trim() !== "";
 const facultyScoped = user => FACULTY_ROLES.includes(user.role) && nonEmpty(user.faculty);
 
+// Номи факултет матни озод аст: «Факултети IT», «факултет it» ва «IT» як факултет ҳисоб мешаванд.
+const normFaculty = t => String(t || "").toLowerCase().replace(/факулт(ети|ет|аи)?/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function facultyValues(user) {
+  const key = normFaculty(user.faculty);
+  const values = new Set([user.faculty.trim()]);
+  for (const row of db.prepare("SELECT DISTINCT faculty FROM groups WHERE faculty IS NOT NULL UNION SELECT DISTINCT faculty FROM students WHERE faculty IS NOT NULL").all()) {
+    if (nonEmpty(row.faculty) && normFaculty(row.faculty) === key) values.add(row.faculty);
+  }
+  return [...values];
+}
+const marks = list => list.map(() => "?").join(",");
+
 // Фрагменти SQL, ки идентификатори гурӯҳро (expr) ба гурӯҳҳои иҷозатдодашудаи корбар маҳдуд мекунад.
 function groupFilter(user, expr) {
   if (user.role === "ADMIN") return { sql: "1=1", params: [] };
   if (FACULTY_ROLES.includes(user.role)) {
     if (!facultyScoped(user)) return { sql: "1=1", params: [] };
+    const f = facultyValues(user);
     return {
-      sql: `${expr} IN (SELECT id FROM groups WHERE faculty=? UNION SELECT group_id FROM students WHERE faculty=? AND group_id IS NOT NULL)`,
-      params: [user.faculty, user.faculty]
+      sql: `${expr} IN (SELECT id FROM groups WHERE faculty IN (${marks(f)}) UNION SELECT group_id FROM students WHERE faculty IN (${marks(f)}) AND group_id IS NOT NULL)`,
+      params: [...f, ...f]
     };
   }
   if (user.role === "TEACHER") {
@@ -425,7 +438,8 @@ function studentFilter(user, alias) {
   if (user.role === "STUDENT") return { sql: `${alias}.user_id = ?`, params: [user.id] };
   const byGroup = groupFilter(user, `${alias}.group_id`);
   if (facultyScoped(user)) {
-    return { sql: `(${byGroup.sql} OR ${alias}.faculty = ?)`, params: [...byGroup.params, user.faculty] };
+    const f = facultyValues(user);
+    return { sql: `(${byGroup.sql} OR ${alias}.faculty IN (${marks(f)}))`, params: [...byGroup.params, ...f] };
   }
   return byGroup;
 }
@@ -664,11 +678,12 @@ app.post("/api/students", authRequired, allow("ADMIN"), (req, res) => {
   if (db.prepare("SELECT 1 FROM users WHERE phone=?").get(phone)) return res.status(409).json({ error: "Ин рақами телефон аллакай сабт шудааст" });
   try {
     const created = inTransaction(() => {
-      const { userId, code } = createAccount({ fullName: fullName.trim(), phone, role: "STUDENT", faculty: faculty.trim() });
+      const fac = nonEmpty(group.faculty) ? group.faculty.trim() : faculty.trim();
+      const { userId, code } = createAccount({ fullName: fullName.trim(), phone, role: "STUDENT", faculty: fac });
       const result = db.prepare(`INSERT INTO students (user_id,student_number,full_name,faculty,specialty,course,group_id)
         VALUES (?,?,?,?,?,?,?)`).run(userId, nonEmpty(studentNumber) ? studentNumber.trim() : nextStudentNumber(),
-          fullName.trim(), faculty.trim(), specialty.trim(), Number(course), group.id);
-      if (!group.faculty) db.prepare("UPDATE groups SET faculty=? WHERE id=?").run(faculty.trim(), group.id);
+          fullName.trim(), fac, specialty.trim(), Number(course), group.id);
+      if (!nonEmpty(group.faculty)) db.prepare("UPDATE groups SET faculty=? WHERE id=?").run(faculty.trim(), group.id);
       return { id: Number(result.lastInsertRowid), userId, code };
     });
     logActivity(req, "Илова кардани донишҷӯ", "STUDENT", created.id, null, { fullName, phone, faculty, specialty, course, groupId });
@@ -693,6 +708,13 @@ app.put("/api/students/:id", authRequired, allow("ADMIN"), (req, res) => {
     if (!phone) return res.status(400).json({ error: "Рақами телефон нодуруст аст" });
     if (!changePhone(before.user_id, phone)) return res.status(409).json({ error: "Ин рақами телефон аллакай сабт шудааст" });
   }
+  const newGroupId = req.body.groupId ?? before.group_id;
+  const grp = db.prepare("SELECT id,faculty FROM groups WHERE id=?").get(newGroupId);
+  if (!grp) return res.status(400).json({ error: "Гурӯҳ ёфт нашуд" });
+  let faculty = req.body.faculty ?? before.faculty;
+  if (nonEmpty(grp.faculty)) faculty = grp.faculty.trim();
+  else if (nonEmpty(faculty)) db.prepare("UPDATE groups SET faculty=? WHERE id=?").run(faculty.trim(), grp.id);
+  req.body.faculty = faculty;
   try {
     db.prepare(`UPDATE students SET student_number=?,full_name=?,faculty=?,specialty=?,course=?,group_id=?,active=?
       WHERE id=?`).run(req.body.studentNumber ?? before.student_number, req.body.fullName ?? before.full_name,
@@ -824,8 +846,25 @@ app.put("/api/groups/:id", authRequired, allow("ADMIN"), (req, res) => {
     return res.status(409).json({ error: "Гурӯҳ бо ин ном аллакай мавҷуд аст" });
   }
   const after = db.prepare("SELECT * FROM groups WHERE id=?").get(req.params.id);
+  if (nonEmpty(after.faculty)) {
+    db.prepare("UPDATE students SET faculty=? WHERE group_id=?").run(after.faculty, after.id);
+    db.prepare("UPDATE users SET faculty=? WHERE id IN (SELECT user_id FROM students WHERE group_id=? AND user_id IS NOT NULL)").run(after.faculty, after.id);
+  }
   logActivity(req, "Таҳрир кардани гурӯҳ", "GROUP", req.params.id, before, after);
   res.json(after);
+});
+
+app.put("/api/groups/:id/teachers", authRequired, allow("ADMIN"), (req, res) => {
+  if (!db.prepare("SELECT 1 FROM groups WHERE id=?").get(req.params.id)) return res.status(404).json({ error: "Гурӯҳ ёфт нашуд" });
+  const ids = (Array.isArray(req.body?.teacherIds) ? req.body.teacherIds : []).map(Number).filter(Number.isInteger);
+  inTransaction(() => {
+    db.prepare("DELETE FROM teacher_groups WHERE group_id=?").run(req.params.id);
+    for (const id of ids) {
+      if (db.prepare("SELECT 1 FROM teachers WHERE id=?").get(id)) db.prepare("INSERT OR IGNORE INTO teacher_groups VALUES (?,?)").run(id, req.params.id);
+    }
+  });
+  logActivity(req, "Вобастаи омӯзгорон ба гурӯҳ", "GROUP", req.params.id, null, { teacherIds: ids });
+  res.json({ ok: true });
 });
 
 app.get("/api/groups/:id/students", authRequired, (req, res) => {
@@ -896,7 +935,7 @@ app.get("/api/attendance", authRequired, (req, res) => {
 
 app.post("/api/attendance", authRequired, allow("ADMIN", "TEACHER"), (req, res) => {
   const { groupId, subjectId, attendanceDate, records = [] } = req.body || {};
-  if (!groupId || !subjectId || !DATE_RE.test(String(attendanceDate)) || !Array.isArray(records)) return res.status(400).json({ error: "Маълумоти давомат пурра нест" });
+  if (!groupId || !subjectId || !DATE_RE.test(String(attendanceDate)) || !Array.isArray(records)) return res.status(400).json({ error: "Маълумоти давомот пурра нест" });
   // Дастрасӣ ба гурӯҳ дар сервер санҷида мешавад (омӯзгор танҳо гурӯҳҳои худро).
   if (!canAccessGroup(req.user, groupId)) return res.status(403).json({ error: "Ин гурӯҳ ба шумо вобаста нест" });
   if (!db.prepare("SELECT 1 FROM subjects WHERE id=? AND active=1").get(subjectId)) return res.status(400).json({ error: "Фан ёфт нашуд" });
@@ -1290,7 +1329,7 @@ app.get("/api/reports/:format", authRequired, allow("ADMIN", "DEAN", "DEPUTY_DEA
 
   if (format === "xlsx") {
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Давомат");
+    const sheet = workbook.addWorksheet("Давомот");
     sheet.columns = [
       { header: "Сана", key: "attendance_date", width: 14 },
       { header: "Донишҷӯ", key: "full_name", width: 28 },
@@ -1323,7 +1362,7 @@ app.get("/api/reports/:format", authRequired, allow("ADMIN", "DEAN", "DEPUTY_DEA
     ];
     const font = fontCandidates.find(candidate => fs.existsSync(candidate));
     if (font) doc.registerFont("Tajik", font).font("Tajik");
-    doc.fontSize(16).text("Ҳисоботи давомати донишҷӯён", { align: "center" });
+    doc.fontSize(16).text("Ҳисоботи давомоти донишҷӯён", { align: "center" });
     doc.moveDown();
     doc.fontSize(9);
     for (const row of rows) {
